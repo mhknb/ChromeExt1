@@ -1,0 +1,5 @@
+# Hasta verisi ve çıktılar asla depoya girmez
+data/
+outputs/
+*.xlsx
+__pycache__/
