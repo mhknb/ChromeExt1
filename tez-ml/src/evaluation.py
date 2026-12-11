@@ -16,10 +16,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
-from sklearn.metrics import (accuracy_score, average_precision_score,
-                             balanced_accuracy_score, brier_score_loss,
-                             confusion_matrix, f1_score, precision_score,
-                             recall_score, roc_auc_score)
+from scipy.stats import rankdata
 from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
 
 from config import SEED
@@ -28,20 +25,51 @@ N_OUTER, N_REPEATS, N_INNER = 5, 10, 3
 THRESHOLD = 0.5  # sınıf ağırlıklı modellerde 0.5 eşiği dengeli bir başlangıçtır
 
 
+def _auc(y, p):
+    """ROC-AUC (Mann-Whitney sıra formülü; sklearn roc_auc_score ile aynı sonuç, daha hızlı)."""
+    n1 = y.sum()
+    n0 = len(y) - n1
+    if n1 == 0 or n0 == 0:
+        return np.nan
+    r = rankdata(p)
+    return (r[y == 1].sum() - n1 * (n1 + 1) / 2) / (n1 * n0)
+
+
+def _ap(y, p):
+    """Ortalama kesinlik / PR-AUC (sklearn average_precision_score ile aynı tanım)."""
+    order = np.argsort(-p, kind="mergesort")
+    ps, ys = p[order], y[order]
+    last = np.r_[np.where(np.diff(ps))[0], len(ps) - 1]  # her farklı eşiğin son indeksi
+    tp = np.cumsum(ys)[last]
+    fp = (last + 1) - tp
+    if tp[-1] == 0:
+        return 0.0
+    prec = tp / (tp + fp)
+    rec = tp / tp[-1]
+    return float(np.sum(np.diff(np.r_[0, rec]) * prec))
+
+
 def compute_metrics(y, prob, threshold=THRESHOLD):
     y = np.asarray(y).astype(int)
+    prob = np.asarray(prob, dtype=float)
     pred = (prob >= threshold).astype(int)
-    tn, fp, fn, tp = confusion_matrix(y, pred, labels=[0, 1]).ravel()
+    tp = int(((pred == 1) & (y == 1)).sum())
+    tn = int(((pred == 0) & (y == 0)).sum())
+    fp = int(((pred == 1) & (y == 0)).sum())
+    fn = int(((pred == 0) & (y == 1)).sum())
+    rec = tp / (tp + fn) if (tp + fn) else 0.0
+    spec = tn / (tn + fp) if (tn + fp) else np.nan
+    prec = tp / (tp + fp) if (tp + fp) else 0.0
     return {
-        "accuracy": accuracy_score(y, pred),
-        "balanced_accuracy": balanced_accuracy_score(y, pred),
-        "precision": precision_score(y, pred, zero_division=0),
-        "recall": recall_score(y, pred, zero_division=0),
-        "specificity": tn / (tn + fp) if (tn + fp) else np.nan,
-        "f1": f1_score(y, pred, zero_division=0),
-        "roc_auc": roc_auc_score(y, prob) if len(set(y)) > 1 else np.nan,
-        "pr_auc": average_precision_score(y, prob),
-        "brier": brier_score_loss(y, prob),
+        "accuracy": (tp + tn) / len(y),
+        "balanced_accuracy": np.nanmean([rec, spec]),
+        "precision": prec,
+        "recall": rec,
+        "specificity": spec,
+        "f1": 2 * prec * rec / (prec + rec) if (prec + rec) else 0.0,
+        "roc_auc": _auc(y, prob),
+        "pr_auc": _ap(y, prob),
+        "brier": float(np.mean((prob - y) ** 2)),
     }
 
 
