@@ -22,6 +22,8 @@ from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
 
 from config import SEED
+from deep_models import DANetClassifier
+from pytabkit import RealMLP_TD_Classifier, TabM_D_Classifier
 
 
 class DengeliOlasilik(ClassifierMixin, BaseEstimator):
@@ -114,5 +116,23 @@ MODELS = {
         "grid": _g("estimator__", {"max_depth": [2, 3], "learning_rate": [0.03, 0.1],
                                    "min_child_weight": [1, 5]}),
         "scale": False,
+    },
+    # --- Derin tablo modelleri (yazarların önerdiği varsayılan ayarlar, ayar araması yok) ---
+    "RealMLP": {
+        "model": DengeliOlasilik(RealMLP_TD_Classifier(random_state=SEED, n_threads=1,
+                                                       verbosity=0, device="cpu")),
+        "grid": None,
+        "scale": True,
+    },
+    "TabM": {
+        "model": DengeliOlasilik(TabM_D_Classifier(random_state=SEED, n_threads=1,
+                                                   verbosity=0, device="cpu")),
+        "grid": None,
+        "scale": True,
+    },
+    "DANets": {
+        "model": DengeliOlasilik(DANetClassifier(random_state=SEED)),
+        "grid": None,
+        "scale": True,
     },
 }

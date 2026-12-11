@@ -3,3 +3,6 @@ data/
 outputs/
 *.xlsx
 __pycache__/
+lightning_logs/
+.pt_tmp/
+saved_models/
