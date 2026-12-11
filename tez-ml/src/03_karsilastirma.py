@@ -87,7 +87,7 @@ def main():
                              "AUC": round(auc, 3),
                              "AUC_GA": f"{np.quantile(boot[k], .025):.2f}–{np.quantile(boot[k], .975):.2f}",
                              # Şansa (AUC=0.5) karşı tek yönlü bootstrap p değeri
-                             "sansa_karsi_p": round(max((boot[k] <= 0.5).mean(), 1 / len(boot)), 3)})
+                             "sansa_karsi_p": round(max((boot[k] <= 0.5).mean(), 1 / len(idxs)), 3)})
                 for ref in COMPARE_TO:
                     if ref == k or ref not in P or k == "referans_ortalama_risk":
                         continue
