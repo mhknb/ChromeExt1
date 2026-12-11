@@ -70,7 +70,7 @@ def permutation_cv(pipe, X, y, groups, feats):
             pi = permutation_importance(m, X.iloc[te], y[te], scoring="roc_auc",
                                         n_repeats=10, random_state=SEED + r * 10 + k, n_jobs=-1)
             imp = pd.Series(pi.importances_mean, index=feats)
-            rank = imp.rank(ascending=False, method="min")
+            rank = imp.rank(ascending=False, method="average")  # eşitlikte ortalama sıra
             for f in feats:
                 rows.append({"tekrar": r, "parca": k, "degisken": f,
                              "onem": imp[f], "sira": rank[f]})
@@ -170,26 +170,34 @@ def main():
     shp = pd.DataFrame(shap_rows)
     shp["degisken_adi"] = shp.degisken.map(nice)
 
-    # Modeller arası uzlaşı: her sonuç ve değişken seti için değişkenlerin ortalama sırası
-    cons = perm.groupby(["sonuc", "degisken_seti", "degisken_adi"]).agg(
+    # Hiçbir şey öğrenmemiş modeller (tüm önemler 0: model herkese aynı riski veriyor)
+    bos = perm.groupby(["sonuc", "degisken_seti", "model"]).onem_ort.apply(lambda x: (x.abs() < 1e-9).all())
+    perm["model_ogrenemedi"] = perm.set_index(["sonuc", "degisken_seti", "model"]).index.map(bos).astype(bool)
+    shp = shp.merge(bos.rename("model_ogrenemedi").reset_index(), on=["sonuc", "degisken_seti", "model"])
+    print("Öğrenemeyen modeller:", [k for k, v in bos.items() if v])
+
+    # Modeller arası uzlaşı: öğrenebilen modellerin ortak sıralaması
+    cons = perm[~perm.model_ogrenemedi].groupby(["sonuc", "degisken_seti", "degisken_adi"]).agg(
         ort_sira_3model=("ort_sira", "mean"),
         ilk3_ort_yuzde=("ilk3_yuzde", "mean"),
-        pozitif_onem_model_sayisi=("onem_ort", lambda x: int((x > 0).sum()))).reset_index().sort_values(
+        pozitif_onem_model_sayisi=("onem_ort", lambda x: int((x > 0).sum())),
+        model_sayisi=("onem_ort", "size")).reset_index().sort_values(
         ["sonuc", "degisken_seti", "ort_sira_3model"])
 
     out = OUT_DIR / "05_risk_faktorleri.xlsx"
     with pd.ExcelWriter(out, engine="openpyxl") as w:
         cons.round(1).to_excel(w, sheet_name="Uzlasi_ozet", index=False)
         perm[["sonuc", "degisken_seti", "model", "degisken_adi", "onem_ort", "onem_ss",
-              "pozitif_yuzde", "ort_sira", "ilk3_yuzde"]].to_excel(w, sheet_name="Permutasyon", index=False)
-        shp[["sonuc", "degisken_seti", "model", "degisken_adi", "ort_mutlak_shap", "shap_sira"]].to_excel(
+              "pozitif_yuzde", "ort_sira", "ilk3_yuzde", "model_ogrenemedi"]].to_excel(w, sheet_name="Permutasyon", index=False)
+        shp[["sonuc", "degisken_seti", "model", "degisken_adi", "ort_mutlak_shap", "shap_sira", "model_ogrenemedi"]].to_excel(
             w, sheet_name="SHAP", index=False)
         pd.DataFrame(params_rows).to_excel(w, sheet_name="Kullanilan_ayarlar", index=False)
         pd.DataFrame({"Bilgi": [
             "onem_ort: değişken karıştırıldığında test AUC'sindeki ortalama düşüş (50 bölme). 0 civarı = katkı yok; negatif = gürültü",
             "pozitif_yuzde: önemin 0'dan büyük olduğu bölmelerin yüzdesi (kararlılık)",
             "ort_sira / ilk3_yuzde: bölmeler arasında önem sırası ve ilk 3'te yer alma yüzdesi (kararlılık)",
-            "Uzlasi_ozet: 3 modelin (LR, RF, XGBoost) ortak sıralaması",
+            "Uzlasi_ozet: öğrenebilen modellerin (LR, RF, XGBoost) ortak sıralaması; model_sayisi kaç modelin dahil olduğunu gösterir",
+            "model_ogrenemedi=True: model çapraz doğrulamada hiçbir değişken kullanmadı (herkese aynı risk); ortak sıralamaya dahil edilmedi",
             "SHAP: tüm veriyle kurulan modelde, değişkenin tahmine ortalama mutlak katkısı (kategoriklerde alt kategoriler toplanmıştır)",
             "XGBoost SHAP değerleri log-odds ölçeğinde, Rastgele Orman olasılık ölçeğinde; modeller arası büyüklükler doğrudan karşılaştırılamaz, sıralar karşılaştırılabilir",
             "3. gün ağrısı: hiçbir model şanstan iyi olmadığı için önem analizi yapılmadı",
