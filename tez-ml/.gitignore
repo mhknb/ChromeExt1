@@ -6,3 +6,4 @@ __pycache__/
 lightning_logs/
 .pt_tmp/
 saved_models/
+rapor/data.json
